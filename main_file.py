@@ -1,50 +1,61 @@
-from flask import Flask, render_template, url_for, request
-from sklearn.externals import joblib
+from flask import Flask, render_template, request
+import joblib
 import os
 import numpy as np
-import pickle
 
 app = Flask(__name__, static_folder='static')
+
 
 @app.route("/")
 def index():
     return render_template('home.html')
 
 
-@app.route('/result', methods=['POST', 'GET'])
+@app.route('/result', methods=['POST'])
 def result():
-    age = int(request.form['age'])
-    sex = int(request.form['sex'])
-    trestbps = float(request.form['trestbps'])
-    chol = float(request.form['chol'])
-    restecg = float(request.form['restecg'])
-    thalach = float(request.form['thalach'])
-    exang = int(request.form['exang'])
-    cp = int(request.form['cp'])
-    fbs = float(request.form['fbs'])
-    x = np.array([age, sex, cp, trestbps, chol, fbs, restecg,
-                  thalach, exang]).reshape(1, -1)
+    try:
+        # Collect form inputs
+        age = int(request.form.get('age', 0))
+        sex = int(request.form.get('sex', 0))
+        cp = int(request.form.get('cp', 0))
+        trestbps = float(request.form.get('trestbps', 0))
+        chol = float(request.form.get('chol', 0))
+        fbs = float(request.form.get('fbs', 0))
+        restecg = float(request.form.get('restecg', 0))
+        thalach = float(request.form.get('thalach', 0))
+        exang = int(request.form.get('exang', 0))
 
-    scaler_path = os.path.join(os.path.dirname(__file__), 'models/scaler.pkl')
-    scaler = None
-    with open(scaler_path, 'rb') as f:
-        scaler = pickle.load(f)
+        # Create feature array
+        x = np.array([age, sex, cp, trestbps, chol, fbs, restecg, thalach, exang]).reshape(1, -1)
 
-    x = scaler.transform(x)
+        # Load scaler (saved with joblib)
+        scaler_path = os.path.join(os.path.dirname(__file__), 'models/scaler.pkl')
+        if not os.path.exists(scaler_path):
+            return "Scaler not found. Please train and save the scaler."
+        scaler = joblib.load('models/scaler.pkl')
+        clf = joblib.load('models/rfc.sav')
 
-    model_path = os.path.join(os.path.dirname(__file__), 'models/rfc.sav')
-    clf = joblib.load(model_path)
+        # Scale input
+        x_scaled = scaler.transform(x)
 
-    y = clf.predict(x)
-    print(y)
+        # Load model
+        model_path = os.path.join(os.path.dirname(__file__), 'models/rfc.sav')
+        if not os.path.exists(model_path):
+            return "Model not found. Please train and save the model."
+        clf = joblib.load(model_path)
 
-    # No heart disease
-    if y == 0:
-        return render_template('nodisease.html')
+        # Predict
+        y = clf.predict(x_scaled)[0]  # Get scalar value from array
 
-    # y=1,2,4,4 are stages of heart disease
-    else:
-        return render_template('heartdisease.htm', stage=int(y))
+        # Render appropriate template
+        if y == 0:
+            return render_template('nodisease.html')
+        else:
+            return render_template('heartdisease.html', stage=int(y))
+
+    except Exception as e:
+        # Handle errors gracefully
+        return f"Error: {str(e)}"
 
 
 @app.route('/about')
